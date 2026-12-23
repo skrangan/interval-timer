@@ -1,0 +1,42 @@
+name: Deploy Interval Timer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-timer
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package static files
+        run: tar -czf /tmp/timer_deploy.tar.gz index.html styles.css app.js
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.VM_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.VM_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Upload & deploy to kash-sh-vm
+        run: |
+          scp -o StrictHostKeyChecking=yes /tmp/timer_deploy.tar.gz "${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}:/tmp/timer_deploy.tar.gz"
+          ssh -o StrictHostKeyChecking=yes "${{ secrets.VM_USER }}@${{ secrets.VM_HOST }}" 'set -e
+            mkdir -p /var/www/kash.sh/timer
+            rm -rf /var/www/kash.sh/timer/*
+            tar -xzf /tmp/timer_deploy.tar.gz -C /var/www/kash.sh/timer
+            rm -f /tmp/timer_deploy.tar.gz'
+
+      - name: Verify live page
+        run: |
+          curl -fsS https://kash.sh/timer/ | grep -q 'auth-gate.js'
+          echo "LIVE_VERIFY_OK"
